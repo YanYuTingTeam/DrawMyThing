@@ -46,10 +46,10 @@ public class Game {
     private int totalRounds = 0;
     private String word;
     private StringBuilder wordf;
-    private boolean started = false;
+    private volatile boolean started = false;
     private boolean waiting = false;
     private boolean wordHasBeenFound = false;
-    private int playerFound = 0;
+    private DyeColor pencilColor = DyeColor.BLACK;
     private int hintCount = 0;
     private long countdownStartTime = 0;
     private int countdownDuration = 0;
@@ -84,6 +84,8 @@ public class Game {
     public String getName() { return name; }
     public String getRegion() { return region; }
     public Player getBuilder() { return builder; }
+    public DyeColor getPencilColor() { return pencilColor; }
+    public void setPencilColor(DyeColor color) { pencilColor = color; }
     public CuboidZone getBuildZone() { return buildzone; }
     public String getWord() { return word; }
     public boolean isStarted() { return started; }
@@ -281,7 +283,7 @@ public class Game {
         if (started && !aftergameRunning && builder != null && builder.equals(player)) {
             builder = null;
             cancelTasks();
-            timesUp(true);
+            timesUp();
             int nextRoundTime = instance.getConfig().getInt("game.nextroundTime", 5);
             if (players <= 1 || roundCount >= getTotalRounds()) {
                 nextRoundEndTime = System.currentTimeMillis() + nextRoundTime * 1000L;
@@ -311,7 +313,7 @@ public class Game {
                 try { instance.getGameListener().stopPlayerPaintTask(builder); } catch (Exception ignored) {}
             }
             cancelTasks();
-            timesUp(true);
+            timesUp();
             int nextRoundTime = instance.getConfig().getInt("game.nextroundTime", 5);
             nextRoundEndTime = System.currentTimeMillis() + nextRoundTime * 1000L;
             roundEndTime = 0;
@@ -329,6 +331,7 @@ public class Game {
                 startXpCountdown();
             return;
         }
+        if (started && !aftergameRunning) finishRoundIfEveryoneGuessed();
         if (players <= 0) {
             waiting = false; countdownStartTime = 0; startRemainingSeconds = 0; lastStartTickTime = 0; scoreboard.stopScoreboardTask();
             if (instance.isBungeeMode() && instance.getConfig().getBoolean("autojoin.full-restart", false)) {
@@ -363,7 +366,7 @@ public class Game {
         cancelTasks();
         nextRoundEndTime = 0;
         wordHasBeenFound = false;
-        playerFound = 0;
+        pencilColor = DyeColor.BLACK;
         hintCount = 0;
         hasFound.clear();
         roundGainedScore.clear();
@@ -375,7 +378,6 @@ public class Game {
             buildzone.clear();
             buildzone.setWool(DyeColor.WHITE);
         }
-        if (instance.getGameListener() != null) instance.getGameListener().resetColor();
 
         for (Player p : score.keySet()) {
             p.getInventory().clear();
@@ -465,17 +467,21 @@ public class Game {
         }
         roundGainedScore.put(player, roundGainedScore.containsKey(player) ? roundGainedScore.get(player) + gained : gained);
         messenger.sendGuessedTitle(player);
-        playerFound++;
+        finishRoundIfEveryoneGuessed();
+    }
+
+    private void finishRoundIfEveryoneGuessed() {
+        if (!acceptWords || builder == null || hasFound.size() < players - 1) return;
+        acceptWords = false;
+        messenger.sendMsg("all-found-next", "%round_now%", String.valueOf(roundCount), "%paintname%", word);
+        cancelTasks();
         int nextRoundTime = instance.getConfig().getInt("game.nextroundTime", 5);
-        if (playerFound >= players - 1) {
-            messenger.sendMsg("all-found-next", "%round_now%", String.valueOf(roundCount), "%paintname%", word);
-            cancelTasks();
-            nextRoundEndTime = System.currentTimeMillis() + nextRoundTime * 1000L;
-            roundEndTime = 0;
-            TaskNextRound endRound = new TaskNextRound(this);
-            endRound.runTaskLater(instance, nextRoundTime * 20L); tasks.add(endRound);
-            startXpCountdown();
-        }
+        nextRoundEndTime = System.currentTimeMillis() + nextRoundTime * 1000L;
+        roundEndTime = 0;
+        TaskNextRound endRound = new TaskNextRound(this);
+        endRound.runTaskLater(instance, nextRoundTime * 20L);
+        tasks.add(endRound);
+        startXpCountdown();
     }
 
     private void getNextBuilder() {
@@ -616,8 +622,8 @@ public class Game {
     public void timesUp() { timesUp(false); }
 
     public void timesUp(boolean force) {
+        if (!force && !acceptWords) return;
         acceptWords = false;
-        if (!force && playerFound >= players - 1) return; // MSG all-found-next
         String timeUpMsg = messenger.formatMsg("time-up", null, "%round_now%", String.valueOf(roundCount), "%paintname%", word);
         for (Player p : getPlayers()) {
             if (p.isOnline()) {

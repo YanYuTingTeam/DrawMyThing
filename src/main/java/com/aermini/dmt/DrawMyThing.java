@@ -16,10 +16,11 @@ import org.bukkit.scheduler.BukkitRunnable;
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class DrawMyThing extends JavaPlugin {
 
-    private List<Game> games = new ArrayList<Game>();
+    private final List<Game> games = new CopyOnWriteArrayList<>();
     private List<List<String>> words = new ArrayList<List<String>>();
     private GameListener gameListener;
 

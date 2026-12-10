@@ -32,7 +32,6 @@ import org.bukkit.scheduler.BukkitTask;
 import java.util.*;
 
 public class GameListener implements Listener {
-    private DyeColor pencilColor = DyeColor.BLACK;
     private DrawMyThing instance;
     private Map<Player, BukkitTask> paintTasks = new HashMap<Player, BukkitTask>();
     private Map<Player, Block> lastPaintedBlock = new HashMap<Player, Block>();
@@ -166,7 +165,7 @@ public class GameListener implements Listener {
         if (!isInGame(player)) return;
         event.setCancelled(true);
         Game game = getGame(player);
-        if (game == null || !game.getBuilder().equals(player)) return;
+        if (game == null || !player.equals(game.getBuilder())) return;
         ItemStack item = event.getItemInHand();
         if (isEraserItem(item)) {
             CuboidZone zone = game.getBuildZone();
@@ -175,7 +174,7 @@ public class GameListener implements Listener {
             playItemSound(game, player, "item.eraser", SoundCompat.getSound("EXPLODE"));
         } else if (isColorPickerItem(item)) {
             CuboidZone zone = game.getBuildZone();
-            if (zone != null) zone.setWool(pencilColor);
+            if (zone != null) zone.setWool(game.getPencilColor());
             playItemSound(game, player, "item.color-picker", SoundCompat.getSound("SPLASH"));
         }
     }
@@ -268,7 +267,7 @@ public class GameListener implements Listener {
             if (b == null || b.getType() != Material.WOOL) { lastPaintedBlock.remove(player); return; }
             CuboidZone zone = game.getBuildZone();
             if (zone != null && !zone.contains(b)) { lastPaintedBlock.remove(player); return; }
-            byte data = DyeColorCompat.getData(pencilColor);
+            byte data = DyeColorCompat.getData(game.getPencilColor());
             Block last = lastPaintedBlock.get(player);
             if (last == null) {
                 b.setTypeIdAndData(Material.WOOL.getId(), data, true);
@@ -287,7 +286,7 @@ public class GameListener implements Listener {
             if (b == null || b.getType() != Material.WOOL) { lastPaintedBlock.remove(player); return; }
             CuboidZone zone = game.getBuildZone();
             if (zone != null && !zone.contains(b)) { lastPaintedBlock.remove(player); return; }
-            byte data = DyeColorCompat.getData(pencilColor);
+            byte data = DyeColorCompat.getData(game.getPencilColor());
             Block last = lastPaintedBlock.get(player);
             if (last == null) {
                 b.setTypeIdAndData(Material.WOOL.getId(), data, true);
@@ -310,7 +309,7 @@ public class GameListener implements Listener {
 
         if (isColorPickerItem(item) && (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK)) {
             CuboidZone zone = game.getBuildZone();
-            if (zone != null) zone.setWool(pencilColor);
+            if (zone != null) zone.setWool(game.getPencilColor());
             playItemSound(game, player, "item.color-picker", SoundCompat.getSound("SPLASH"));
             return;
         }
@@ -323,7 +322,17 @@ public class GameListener implements Listener {
         Game game = getGame(player);
         if (game == null || !game.isStarted()) return;
         event.setCancelled(true);
-        if (game.getBuilder() != null && game.getBuilder().equals(player)) {
+        String message = event.getMessage();
+        if (event.isAsynchronous()) {
+            Bukkit.getScheduler().runTask(instance, () -> handleGameChat(player, game, message));
+        } else {
+            handleGameChat(player, game, message);
+        }
+    }
+
+    private void handleGameChat(Player player, Game game, String message) {
+        if (!game.isStarted() || !game.getScoreMap().containsKey(player)) return;
+        if (player.equals(game.getBuilder())) {
             ChatUtil.sendMsg(player, "drawer-no-chat");
             return;
         }
@@ -332,11 +341,11 @@ public class GameListener implements Listener {
             return;
         }
         String word = game.getWord();
-        if (word != null && game.isAcceptWords() && event.getMessage().toLowerCase().contains(word.toLowerCase())) {
+        if (word != null && game.isAcceptWords() && message.toLowerCase().contains(word.toLowerCase())) {
             game.wordFoundBy(player);
         } else {
             String chatFormat = instance.getConfig().getString("chat.format", "&l%player%: &r%message%");
-            String chatMsg = ChatUtil.colorize(game.getMessenger().replacePlaceholders(chatFormat, player)).replace("%message%", event.getMessage().toLowerCase());
+            String chatMsg = ChatUtil.colorize(game.getMessenger().replacePlaceholders(chatFormat, player)).replace("%message%", message.toLowerCase());
             game.sendMessage(chatMsg);
         }
     }
@@ -363,9 +372,10 @@ public class GameListener implements Listener {
             event.setCancelled(true);
             if (event.getCurrentItem() == null || event.getCurrentItem().getType() == Material.AIR) return;
             ItemStack clicked = event.getCurrentItem();
-            if (clicked.getType() == Material.WOOL) {
+            Game game = getGame(player);
+            if (game != null && player.equals(game.getBuilder()) && clicked.getType() == Material.WOOL) {
                 byte woolData = (byte)clicked.getDurability();
-                pencilColor = ItemManager.woolDataToDyeColor(woolData);
+                game.setPencilColor(ItemManager.woolDataToDyeColor(woolData));
                 player.playSound(player.getLocation(), SoundCompat.getSound("ORB_PICKUP"), 1.0f, 1.0f);
             }
             player.closeInventory();
@@ -404,7 +414,7 @@ public class GameListener implements Listener {
                 if (b == null || b.getType() != Material.WOOL) { lastPaintedBlock.remove(player); return; }
                 CuboidZone zone = game.getBuildZone();
                 if (zone != null && !zone.contains(b)) return;
-                byte data = DyeColorCompat.getData(pencilColor);
+                byte data = DyeColorCompat.getData(game.getPencilColor());
                 Block last = lastPaintedBlock.get(player);
                 if (last == null) {
                     b.setTypeIdAndData(Material.WOOL.getId(), data, true);
@@ -596,10 +606,6 @@ public class GameListener implements Listener {
             p.playSound(player.getLocation(), sound, volume, pitch);
         }
     }
-
-    public void setPencilColor(DyeColor color) { this.pencilColor = color; }
-    public DyeColor getColor() { return pencilColor; }
-    public void resetColor() { this.pencilColor = DyeColor.BLACK; }
 
     private void playPencilSound(Player player) {
         if (!instance.getConfig().getBoolean("tool-sound", true)) return;
